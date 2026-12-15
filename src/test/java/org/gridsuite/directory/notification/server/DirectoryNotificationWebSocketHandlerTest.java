@@ -8,7 +8,6 @@ package org.gridsuite.directory.notification.server;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.gridsuite.directory.notification.server.dto.DirectoryInfos;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -166,29 +165,24 @@ class DirectoryNotificationWebSocketHandlerTest {
             Map.of(HEADER_UPDATE_TYPE, "oof"),
             Map.of(HEADER_UPDATE_TYPE, "foobar", HEADER_IS_PUBLIC_DIRECTORY, true),
 
-            Map.of(HEADER_DIRECTORIES_INFOS, objectMapper.writeValueAsString(
-                List.of(new DirectoryInfos(UUID.fromString(ELEMENT_UUID), true))),
+            Map.of(HEADER_DIRECTORY_UUIDS, objectMapper.writeValueAsString(List.of(ELEMENT_UUID)),
                 HEADER_UPDATE_TYPE, "foobar", HEADER_IS_PUBLIC_DIRECTORY, true, HEADER_ERROR, "error_message"),
-            Map.of(HEADER_DIRECTORIES_INFOS, objectMapper.writeValueAsString(
-                List.of(new DirectoryInfos(UUID.fromString(ELEMENT_UUID), true))), HEADER_UPDATE_TYPE,
+            Map.of(HEADER_DIRECTORY_UUIDS, objectMapper.writeValueAsString(List.of(ELEMENT_UUID)), HEADER_UPDATE_TYPE,
                 "oof", HEADER_USER_ID, connectedUserId, HEADER_IS_PUBLIC_DIRECTORY, true, HEADER_ELEMENT_NAMES, List.of("titi")),
-            Map.of(HEADER_DIRECTORIES_INFOS, objectMapper.writeValueAsString(
-                List.of(new DirectoryInfos(UUID.fromString(ELEMENT_UUID), false))), HEADER_UPDATE_TYPE,
+            Map.of(HEADER_DIRECTORY_UUIDS, objectMapper.writeValueAsString(List.of(ELEMENT_UUID)), HEADER_UPDATE_TYPE,
                 "oof", HEADER_USER_ID, connectedUserId, HEADER_IS_PUBLIC_DIRECTORY, false),
-            Map.of(HEADER_DIRECTORIES_INFOS, objectMapper.writeValueAsString(
-                List.of(new DirectoryInfos(UUID.fromString(ELEMENT_UUID), true))), HEADER_UPDATE_TYPE,
+            Map.of(HEADER_DIRECTORY_UUIDS, objectMapper.writeValueAsString(List.of(ELEMENT_UUID)), HEADER_UPDATE_TYPE,
                 "rab", HEADER_USER_ID, otherUserId, HEADER_IS_PUBLIC_DIRECTORY, true, HEADER_ELEMENT_NAMES, List.of("toto")),
-            Map.of(HEADER_DIRECTORIES_INFOS, objectMapper.writeValueAsString(
-                List.of(new DirectoryInfos(UUID.fromString(ELEMENT_UUID), false))), HEADER_UPDATE_TYPE,
+            Map.of(HEADER_DIRECTORY_UUIDS, objectMapper.writeValueAsString(List.of(ELEMENT_UUID)), HEADER_UPDATE_TYPE,
                 "rab", HEADER_USER_ID, otherUserId, HEADER_IS_PUBLIC_DIRECTORY, false),
-            Map.of(HEADER_DIRECTORIES_INFOS, objectMapper.writeValueAsString(
-                List.of(new DirectoryInfos(UUID.fromString(ELEMENT_UUID), false))), HEADER_UPDATE_TYPE,
+            Map.of(HEADER_DIRECTORY_UUIDS, objectMapper.writeValueAsString(List.of(ELEMENT_UUID)), HEADER_UPDATE_TYPE,
                 "rab", HEADER_USER_ID, otherUserId, HEADER_IS_PUBLIC_DIRECTORY, true,
                 HEADER_ERROR, "error_message", HEADER_NOTIFICATION_TYPE, "UPDATE_DIRECTORY", HEADER_ELEMENT_NAMES, List.of("tutu"),
                 HEADER_IS_DIRECTORY_MOVING, false),
-            Map.of(HEADER_DIRECTORIES_INFOS, objectMapper.writeValueAsString(
-                List.of(new DirectoryInfos(UUID.fromString(ELEMENT_UUID), false))), HEADER_UPDATE_TYPE, "directories",
+            Map.of(HEADER_DIRECTORY_UUIDS, objectMapper.writeValueAsString(List.of(ELEMENT_UUID)), HEADER_UPDATE_TYPE, "directories",
                 HEADER_USER_ID, connectedUserId, HEADER_IS_PUBLIC_DIRECTORY, true),
+            Map.of(HEADER_CHANGED_ROOTS, objectMapper.writeValueAsString(List.of(ELEMENT_UUID)), HEADER_UPDATE_TYPE, "directories",
+                HEADER_USER_ID, otherUserId, HEADER_IS_PUBLIC_DIRECTORY, true),
             Map.of(HEADER_ELEMENT_UUID, ELEMENT_UUID, HEADER_USER_ID, connectedUserId),
             Map.of(HEADER_USER_ID, connectedUserId, HEADER_USER_MESSAGE, "testMessage"),
             Map.of(HEADER_USER_ID, connectedUserId, HEADER_UPDATE_TYPE, "oof", HEADER_EXPORT_UUID, ELEMENT_UUID)
@@ -207,7 +201,8 @@ class DirectoryNotificationWebSocketHandlerTest {
                     String userId = (String) m.getHeaders().get(HEADER_USER_ID);
                     String updateType = (String) m.getHeaders().get(HEADER_UPDATE_TYPE);
                     String elementUuid = (String) m.getHeaders().get(HEADER_ELEMENT_UUID);
-                    String directoriesInfosObj = (String) m.getHeaders().get(HEADER_DIRECTORIES_INFOS);
+                    String directoryUuids = (String) m.getHeaders().get(HEADER_DIRECTORY_UUIDS);
+                    String changedRoots = (String) m.getHeaders().get(HEADER_CHANGED_ROOTS);
                     Boolean headerIsPublicDirectory = m.getHeaders().get(HEADER_IS_PUBLIC_DIRECTORY, Boolean.class);
                     if (m.getHeaders().get(HEADER_ERROR) != null && !connectedUserId.equals(userId)) {
                         return false;
@@ -215,7 +210,8 @@ class DirectoryNotificationWebSocketHandlerTest {
                     return (connectedUserId.equals(userId) || headerIsPublicDirectory != null && headerIsPublicDirectory)
                             && (filterUpdateType == null || filterUpdateType.equals(updateType))
                             && (filterElementUuid == null
-                        || matchesAnyDirectoryInfoUuid(objectMapper, Set.of(filterElementUuid), directoriesInfosObj)
+                        || matchesAnyDirectoryUuid(objectMapper, Set.of(filterElementUuid), directoryUuids)
+                        || matchesAnyDirectoryUuid(objectMapper, Set.of(filterElementUuid), changedRoots)
                         || filterElementUuid.equals(elementUuid));
                 })
                 .map(GenericMessage::getHeaders)
@@ -247,8 +243,11 @@ class DirectoryNotificationWebSocketHandlerTest {
         if (messageHeader.get(HEADER_ELEMENT_NAMES) != null) {
             resHeader.put(HEADER_ELEMENT_NAMES, messageHeader.get(HEADER_ELEMENT_NAMES));
         }
-        if (messageHeader.get(HEADER_DIRECTORIES_INFOS) != null) {
-            resHeader.put(HEADER_DIRECTORIES_INFOS, messageHeader.get(HEADER_DIRECTORIES_INFOS));
+        if (messageHeader.get(HEADER_DIRECTORY_UUIDS) != null) {
+            resHeader.put(HEADER_DIRECTORY_UUIDS, messageHeader.get(HEADER_DIRECTORY_UUIDS));
+        }
+        if (messageHeader.get(HEADER_CHANGED_ROOTS) != null) {
+            resHeader.put(HEADER_CHANGED_ROOTS, messageHeader.get(HEADER_CHANGED_ROOTS));
         }
         if (messageHeader.get(HEADER_ELEMENT_UUID) != null) {
             resHeader.put(HEADER_ELEMENT_UUID, messageHeader.get(HEADER_ELEMENT_UUID));
