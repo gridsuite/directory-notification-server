@@ -1,6 +1,9 @@
 spring:
   application:
     name: notification-server
+  http:
+    codecs:
+      preferred-json-mapper: jackson2
 
   cloud:
     function:
@@ -15,4 +18,4 @@ powsybl-ws:
       enable: false
     authorization-system:
       enable: true
-      directory-server-base-uri: ${gridsuite.services.directory-server.base-uri}
+      directory-server-base-uri: ${gridsuite.services.directory-server.base-uri:http://directory-server/}
