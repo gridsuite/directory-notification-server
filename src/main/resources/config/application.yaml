@@ -1,6 +1,9 @@
 spring:
   application:
     name: notification-server
+  http:
+    codecs:
+      preferred-json-mapper: jackson2
 
   cloud:
     function:
