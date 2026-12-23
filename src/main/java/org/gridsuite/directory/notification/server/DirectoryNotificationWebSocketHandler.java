@@ -7,9 +7,8 @@
 package org.gridsuite.directory.notification.server;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.gridsuite.directory.notification.server.dto.DirectoryInfos;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -31,12 +30,12 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.logging.Level;
+import java.util.stream.Stream;
+import java.util.stream.StreamSupport;
 
 import static com.powsybl.ws.commons.security.AuthorizationSystemConstants.HEADER_USER_ID;
 
@@ -65,11 +64,9 @@ public class DirectoryNotificationWebSocketHandler implements WebSocketHandler {
     static final String HEADER_UPDATE_TYPE = "updateType";
     static final String HEADER_TIMESTAMP = "timestamp";
     static final String HEADER_ERROR = "error";
-    static final String HEADER_ELEMENT_NAMES = "elementNames";
-    static final String HEADER_DIRECTORIES_INFOS = "directoriesInfos";
     static final String HEADER_NOTIFICATION_TYPE = "notificationType";
+    static final String UPDATE_DIRECTORY = "UPDATE_DIRECTORY";
     static final String HEADER_ELEMENT_UUID = "elementUuid";
-    static final String HEADER_IS_DIRECTORY_MOVING = "isDirectoryMoving";
     static final String HEADER_USER_MESSAGE = "userMessage";
     static final String HEADER_EXPORT_UUID = "exportUuid";
 
@@ -97,26 +94,18 @@ public class DirectoryNotificationWebSocketHandler implements WebSocketHandler {
         };
     }
 
-    public static boolean matchesAnyDirectoryInfoUuid(ObjectMapper objectMapper, Set<String> filterElementUuids, Object directoriesInfos) {
-        if (directoriesInfos == null) {
+    /**
+     * Whether a directory update concerns one of the filtered uuids: a directory whose content changed, or a changed root.
+     */
+    public static boolean matchesAnyDirectoryUuid(ObjectMapper objectMapper, Set<String> filterElementUuids, Message<String> message) {
+        if (!UPDATE_DIRECTORY.equals(message.getHeaders().get(HEADER_NOTIFICATION_TYPE))) {
             return false;
         }
-
-        String directoriesInfosJson = directoriesInfos.toString();
-
-        if (directoriesInfosJson.isEmpty()) {
-            return false;
-        }
-
         try {
-            List<DirectoryInfos> directories = objectMapper.readValue(directoriesInfosJson,
-                new TypeReference<List<DirectoryInfos>>() { }
-            );
-
-            return directories.stream()
-                .map(DirectoryInfos::uuid)
-                .map(UUID::toString)
-                .anyMatch(filterElementUuids::contains);
+            JsonNode updateInfos = objectMapper.readTree(message.getPayload());
+            return Stream.of("directoryUuids", "changedRoots")
+                .flatMap(field -> StreamSupport.stream(updateInfos.path(field).spliterator(), false))
+                .anyMatch(uuid -> filterElementUuids.contains(uuid.asText()));
         } catch (JsonProcessingException e) {
             throw new UncheckedIOException(e);
         }
@@ -144,7 +133,8 @@ public class DirectoryNotificationWebSocketHandler implements WebSocketHandler {
             return !(filterUpdateType != null && !filterUpdateType.equals(message.getHeaders().get(HEADER_UPDATE_TYPE)));
         }).filter(message -> {
             Set<String> filterElementUuid = (Set<String>) webSocketSession.getAttributes().get(FILTER_ELEMENT_UUIDS);
-            return filterElementUuid == null || matchesAnyDirectoryInfoUuid(jacksonObjectMapper, filterElementUuid, message.getHeaders().get(HEADER_DIRECTORIES_INFOS))
+            return filterElementUuid == null
+                || matchesAnyDirectoryUuid(jacksonObjectMapper, filterElementUuid, message)
                 || filterElementUuid.contains(message.getHeaders().get(HEADER_ELEMENT_UUID));
         }).map(m -> {
             try {
@@ -168,17 +158,8 @@ public class DirectoryNotificationWebSocketHandler implements WebSocketHandler {
         if (messageHeader.get(HEADER_NOTIFICATION_TYPE) != null) {
             resHeader.put(HEADER_NOTIFICATION_TYPE, messageHeader.get(HEADER_NOTIFICATION_TYPE));
         }
-        if (messageHeader.get(HEADER_ELEMENT_NAMES) != null) {
-            resHeader.put(HEADER_ELEMENT_NAMES, messageHeader.get(HEADER_ELEMENT_NAMES));
-        }
-        if (messageHeader.get(HEADER_DIRECTORIES_INFOS) != null) {
-            resHeader.put(HEADER_DIRECTORIES_INFOS, messageHeader.get(HEADER_DIRECTORIES_INFOS));
-        }
         if (messageHeader.get(HEADER_ELEMENT_UUID) != null) {
             resHeader.put(HEADER_ELEMENT_UUID, messageHeader.get(HEADER_ELEMENT_UUID));
-        }
-        if (messageHeader.get(HEADER_IS_DIRECTORY_MOVING) != null) {
-            resHeader.put(HEADER_IS_DIRECTORY_MOVING, messageHeader.get(HEADER_IS_DIRECTORY_MOVING));
         }
         if (messageHeader.get(HEADER_USER_MESSAGE) != null) {
             resHeader.put(HEADER_USER_MESSAGE, messageHeader.get(HEADER_USER_MESSAGE));
